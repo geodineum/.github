@@ -313,3 +313,7 @@ The parent-child theme contract:
 - ValKey 7.2+ (for `server.*` Lua API and functions)
 - Rust 1.56+ (to build gNode daemon)
 - Linux (Ubuntu 20.04+, Debian 11+)
+
+## License
+
+MIT
