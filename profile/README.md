@@ -62,7 +62,7 @@ This means you can run multiple PHP servers, multiple daemon instances, and even
 
 | Component | What It Does | Repo |
 |-----------|--------------|------|
-| **gNode-COMMS** | Notification daemon (email, Telegram, SMS) | [geodineum/gNode-COMMS](https://github.com/geodineum/gNode-COMMS) |
+| **Geodineum-COMMS** | Notification daemon (email, Telegram, SMS) | [geodineum/Geodineum-COMMS](https://github.com/geodineum/Geodineum-COMMS) |
 | **gShield** | Security templates and WAF rules | [geodineum/gShield](https://github.com/geodineum/gShield) |
 
 ---
@@ -127,9 +127,9 @@ gNode uses compile-time extensions. Extensions are separate repos containing Rus
 | Extension | Tier | What It Adds |
 |-----------|------|--------------|
 | [gNode-CMS](https://github.com/geodineum/gNode-CMS) | base (default) | Template rendering (Tera), content storage, asset bundling, format validation (22 commands) |
-| [gNode-multi-topology-pro](https://github.com/geodineum/gNode-multi-topology-pro) | premium | Dependency graphs, topology registry, cross-topology queries (26 commands) |
-| [gNode-message-broker-pro](https://github.com/geodineum/gNode-message-broker-pro) | premium | Endpoint translation, format detection/conversion, field mapping |
-| [gNode-observability-pro](https://github.com/geodineum/gNode-observability-pro) | premium | Feature flags, A/B testing, W3C distributed tracing, sessions |
+| [gNode-TOPO](https://github.com/geodineum/gNode-TOPO) | premium | Dependency graphs, topology registry, cross-topology queries (26 commands) |
+| [gNode-BROKER](https://github.com/geodineum/gNode-BROKER) | premium | Endpoint translation, format detection/conversion, field mapping |
+| [gNode-OBSERVE](https://github.com/geodineum/gNode-OBSERVE) | premium | Feature flags, A/B testing, W3C distributed tracing, sessions |
 
 Base daemon: 73 commands, 22 Lua libraries, 217 functions. With all extensions: 122 commands, 30 libraries, 293 functions.
 
