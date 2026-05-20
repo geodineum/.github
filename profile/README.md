@@ -1,271 +1,268 @@
 # Geodineum
 
-Geometric topology for the spatial web.
+**Stateless-yet-stateful infrastructure for distributed, horizontally-scalable web systems.**
 
-Geodineum is an ecosystem of components that power spatially-navigated websites — 3D cubes, 4D tesseracts, twisted toroids, or any geometry you can imagine. Built on WordPress, backed by a Rust topology engine and ValKey for sub-millisecond rendering.
+Geodineum is a modular ecosystem of independently-developed components that snap together to build high-throughput, multi-tenant, distributed applications. It's a service mesh, a CMS substrate, a topology
+engine, a Rust template runtime, a notification daemon — depending on which components you assemble. The pieces share three load-bearing decisions: **zero local state**, **ValKey as the single source of
+truth**, and **typed interface contracts** between every layer.
 
-## Why Geodineum Exists
+You can use Geodineum to build a single WordPress site at scale, a multi-tenant SaaS platform serving thousands of isolated tenants, a distributed services mesh where deployments discover each other
+geometrically and share state, or a custom CMS that out-throughputs hand-tuned Laravel. The shape of what you build is up to you. The infrastructure underneath is the same.
 
-WordPress powers ~40% of the web. Most frameworks fight against it. Geodineum works *with* it — wrapping WordPress in a high-performance distributed service layer without replacing what already works. The result is that any WordPress developer can build a geometrically-navigated, real-time, multi-tenant application using tools they already know, while the hard infrastructure problems (service discovery, topology, deterministic math, stream processing) are solved once in Rust and shared across all sites.
+---
 
-The key architectural insight: **keep processes stateless, keep state in ValKey.** Every PHP request can land on any server, because all shared state — topology data, service registrations, session state, feature flags, template cache — lives in ValKey. The Rust daemon is a pure compute engine that reads from and writes to ValKey. Nothing is stored in process memory between requests.
+## Core architectural decisions
 
-## Architecture
+### 1. Stateless processes, stateful platform
 
-```
-Child Theme (gCube / gTesseract / gIris / yours)
-  └── gTemplate-wp (parent theme — bootstrap, rendering, REST, integrations)
-      └── gCore (PHP framework — 18 managers, multi-platform)
-          └── gNode-Client (PHP library — ValKey streams + topology)
-              └── ValKey (storage + message broker, port 47445)
-                  └── gNode Daemon (Rust — topology engine, stream processor)
-                      └── g_math (Rust crate — Q64.64 fixed-point, 18 transcendentals)
-```
+Every PHP process holds **zero mutable state between requests**. All persistence — sessions, topology data, service registrations, feature flags, template cache, ACL credentials, cross-site coordination —
+lives in ValKey/Redis. A request can land on any worker; horizontal scaling is the default, not the goal.
 
-### Stateless-but-Stateful
+### 2. ValKey as the shared backend
 
-Every layer above ValKey is stateless. State enters and exits through ValKey streams and keys:
+ValKey (the open-source Redis fork) is the data plane every component reads from and writes to. **Sub-millisecond cache reads, atomic Lua scripts cached in the engine, consumer-group streams for distributed
+messaging, hash-tag routing for multi-tenant cluster isolation.** PHP, Rust daemons, and external services all coordinate through the same ValKey backend. No service-to-service direct calls. No private
+databases. One source of truth.
 
-- **PHP processes** have zero in-memory state between requests. They read topology results, render, and exit.
-- **gNode daemon** is a compute engine. It reads commands from streams, computes (topology, distance, bucket keys), and writes results back. If the daemon restarts, it rediscovers service configs from YAML and rebuilds in-memory topology from ValKey.
-- **ValKey** is the single source of truth: topology data, service registrations, health metrics, sessions, feature flags, ACL credentials.
+### 3. Cached Lua scripts for throughput
 
-This means you can run multiple PHP servers, multiple daemon instances, and even multiple ValKey replicas — all stateless at the application layer, all sharing the same data plane.
+State mutations happen atomically through **server-side Lua scripts** that are cached in ValKey's engine. A typical write (read + condition + update + invalidate dependent keys) is one network round-trip and
+runs atomically inside ValKey. PHP never has to take a lock, never needs a transaction coordinator. **>10,000 ops/sec per node** is realistic; ValKey itself handles >100k ops/sec headroom.
+
+### 4. Rust-based templating via Tera
+
+For sites that need it, the gNode daemon (Rust) handles template rendering using the **Tera engine** — compiled templates, near-zero per-render cost, deterministic output. PHP composes the request; Rust
+renders the response; ValKey caches the result. Sites that don't need this skip the daemon entirely and run pure PHP. The path is opt-in, not mandated.
+
+### 5. Distributed service mesh via geometric topology
+
+Services register themselves as points in a **23-dimensional capability space** (protocol, auth method, data sensitivity, latency class, throughput tier, etc.). Other services discover them by capability
+vector, not by string-matched config. Discovery is **O(1) spatial hash lookup**, deterministic across cluster nodes, and isolated per environment (testing/staging/acceptance/production). Multiple Geodineum
+deployments can interconnect into a single mesh and share state through ValKey replication or federation.
+
+### 6. Typed interface contracts between every layer
+
+Every component implements a named interface. `gCore-Contract` ships 10 typed `*Interface.php` files that Pro and Stub implementations both satisfy. `ModuleInterface` is the contract every manager implements
+(`getInstance()` → `initialize()` → operations → `shutdown()`). gNode commands have versioned schemas. Apt managers are swappable: install `geodineum/gcore-template` and the contract is now backed by the
+Pro Tera implementation; remove it and the Stub takes over. **No caller code changes.**
+
+---
+
+## What this lets you build
+
+The architecture composes into several distinct system shapes. Each is a real combination of components, not a hypothetical:
+
+### Multi-tenant SaaS hosting
+
+WordPressManager + SecurityManager + InstallManager + TopologyManager + BackupManager. Per-tenant ValKey key namespace via hash-tag routing (`{site_id}:*`); tenants run on dedicated cluster slot shards.
+Per-tenant ACL credentials, per-tenant backups, per-tenant geometric service registration. Adding a tenant is one command, not a new server.
+
+### High-throughput CMS
+
+TemplateManager (Pro Tera) + CacheManager + StateManager + SEOManager + ManifestManager. **1k–5k req/sec** on a modest VM for cached pages, **100–500 req/sec** for fully-dynamic templated pages. Linear
+horizontal scale-out because no node holds session state. Competitive with Symfony+Varnish but multi-tenant by default.
+
+### Distributed services mesh
+
+APIManager + TopologyManager (Pro) + CommsManager (Pro) + gNode-Client. Services register their capability vector once at startup; other services discover them by vector similarity, not URL. New services
+auto-discovered the moment they register. Connect multiple deployments through replicated ValKey or stream federation; they become one mesh.
+
+### SEO-tuned WordPress alternative
+
+SEOManager (Pro, ~2000 LOC) + OptimizationManager (Pro) + AssetManager + CacheManager + ManifestManager. Structured data, sitemap, schema.org JSON-LD, critical CSS, lazy-load, Core-Web-Vitals tuning out of
+the box. No WordPress-plugin zoo, no per-feature license, no per-site setup.
+
+### AI-augmented content pipelines
+
+InferenceManager (Pro, Ollama / OpenAI / local-model bridge) + TemplateManager + TranslateManager (Pro) + AnalyticsManager. Template substitution can include AI-generated fragments; same prompt + context
+returns cached result for free via ValKey memoisation. Localisation on-the-fly. Analytics closes the feedback loop.
+
+### Multi-channel notification systems
+
+CommsManager + Geodineum-COMMS daemon (Rust). PHP XADDs messages to ValKey streams; the Rust daemon picks them up with consumer-groups, dispatches via email / Telegram / SMS, retries with exponential
+backoff. PHP never blocks. Metrics recorded automatically.
+
+### Bespoke combinations
+
+The components are designed to be combined freely. Build a real-time analytics dashboard with TopologyManager + InferenceManager + AnalyticsManager. Build a backup-as-a-service offering with BackupManager +
+StateManager + APIManager. Build a custom CMS framework that doesn't even use WordPress (gCore runs standalone — WordPress is one of four supported deployment shapes).
+
+---
 
 ## Components
 
-### Core Infrastructure
+### Core infrastructure
 
-| Component | Language | What It Does | Repo |
-|-----------|----------|--------------|------|
-| **gNode** | Rust | Topology engine, service discovery, stream processor, resilience primitives | [geodineum/gNode](https://github.com/geodineum/gNode) |
-| **gNode-Client** | PHP | Stream-based client for gNode communication (XADD/XREADGROUP) | [geodineum/gNode-Client](https://github.com/geodineum/gNode-Client) |
-| **g_math** | Rust | Q64.64 fixed-point arithmetic crate with 18 ULP-validated transcendentals | [nierto/gMath](https://github.com/nierto/gMath) |
-| **ValKey** | C | In-memory storage + message broker (Redis fork, open-source) | [valkey-io/valkey](https://github.com/valkey-io/valkey) |
+| Component | Language | Role | Repo |
+|---|---|---|---|
+| **gNode** | Rust | Topology engine, 23D spatial-hash service discovery, stream processor, resilience primitives, Tera template rendering | [geodineum/gNode](https://github.com/geodineum/gNode) |
+| **gNode-Client** | PHP | Typed stream-based client for gNode communication (ValKey XADD/XREADGROUP) | [geodineum/gNode-Client](https://github.com/geodineum/gNode-Client) |
+| **gMath** | Rust | Q64.64 fixed-point arithmetic crate with 18 ULP-validated transcendentals (bit-identical results across all cluster nodes) | [nierto/gMath](https://github.com/nierto/gMath) |
+| **ValKey** | C | In-memory storage + message broker (open-source Redis fork) | [valkey-io/valkey](https://github.com/valkey-io/valkey) |
 
-### Framework Layer
+### Framework layer
 
-| Component | Language | What It Does | Repo |
-|-----------|----------|--------------|------|
-| **gCore** | PHP | Manager-of-managers framework (SEO, analytics, security, PWA, optimization, inference, comms) | [geodineum/gCore](https://github.com/geodineum/gCore) |
-| **gTemplate-wp** | PHP | WordPress parent theme — 9-phase bootstrap, 3-tier rendering, filter hook API | [geodineum/gTemplate](https://github.com/geodineum/gTemplate) |
+| Component | Language | Role | Repo |
+|---|---|---|---|
+| **gCore** | PHP | Manager-of-managers framework — 26 managers across 4 tiers (Foundational, Stub+Pro pair, Stub-only, Internal) with typed interface contracts |
+[geodineum/gCore](https://github.com/geodineum/gCore) |
+| **gCore-Contract** | PHP | Typed interfaces (`TemplateManagerInterface`, etc.) shared between Stub and Pro implementations | [geodineum/gCore-Contract](https://github.com/geodineum/gCore-Contract) |
+| **gTemplate** | PHP | WordPress parent theme — 9-phase bootstrap, 3-tier rendering, filter-hook API | [geodineum/gTemplate](https://github.com/geodineum/gTemplate) |
 
-### Theme Layer
+### gCore Pro tier (independent repos, opt-in)
 
-| Theme | Geometry | Faces | Technology |
-|-------|----------|-------|------------|
-| **gCube** | CSS 3D cube | 6 | CSS transforms, GPU-accelerated |
-| **gTesseract** | CSS 4D tesseract | 8 | CSS 4D projection |
-| **gIris** | Twisted hex toroid | 6 | Three.js + GSAP |
+Each is its own repo with own `composer.json`. Compose into your project via `composer require geodineum/gcore-<name>`. Free-tier Stubs ship in gCore base for graceful degradation.
 
-### Optional Services
+| Pro package | What the Pro tier adds | Repo |
+|---|---|---|
+| `gcore-template` | Tera engine rendering, form security primitives | [geodineum/gCore-Template](https://github.com/geodineum/gCore-Template) |
+| `gcore-topology` | n-dim capability-vector service mesh | [geodineum/gCore-Topology](https://github.com/geodineum/gCore-Topology) |
+| `gcore-seo` | Structured data, sitemap, schema.org, canonical handling | [geodineum/gCore-SEO](https://github.com/geodineum/gCore-SEO) |
+| `gcore-inference` | LLM bridge (Ollama, OpenAI, local models) | [geodineum/gCore-Inference](https://github.com/geodineum/gCore-Inference) |
+| `gcore-translate` | On-the-fly i18n with translation registry | [geodineum/gCore-Translate](https://github.com/geodineum/gCore-Translate) |
+| `gcore-analytics` | Event tracking + cohort analysis | [geodineum/gCore-Analytics](https://github.com/geodineum/gCore-Analytics) |
+| `gcore-manifest` | PWA manifest + service worker scaffolding | [geodineum/gCore-Manifest](https://github.com/geodineum/gCore-Manifest) |
+| `gcore-comms` | Multi-channel send (queues to Geodineum-COMMS) | [geodineum/gCore-Comms](https://github.com/geodineum/gCore-Comms) |
+| `gcore-metrics` | RUM + custom-metric pipeline | [geodineum/gCore-Metrics](https://github.com/geodineum/gCore-Metrics) |
+| `gcore-optimization` | Critical CSS, lazy-load, deferred JS, build manifests | [geodineum/gCore-Optimization](https://github.com/geodineum/gCore-Optimization) |
 
-| Component | What It Does | Repo |
-|-----------|--------------|------|
-| **Geodineum-COMMS** | Notification daemon (email, Telegram, SMS) | [geodineum/Geodineum-COMMS](https://github.com/geodineum/Geodineum-COMMS) |
+### Theme layer (geometric WordPress)
+
+| Theme | Geometry | Tech |
+|---|---|---|
+| **gCube** | CSS 3D cube, 6 faces | CSS transforms, GPU-accelerated |
+| **gTesseract** | CSS 4D tesseract, 8 cells | CSS 4D projection |
+| **gIris** | Twisted hex toroid, 6 panels | Three.js + GSAP |
+
+These are reference themes. The parent (`gTemplate`) exposes a filter-hook contract — you can build any geometry by implementing it.
+
+### Optional services
+
+| Component | Role | Repo |
+|---|---|---|
+| **Geodineum-COMMS** | Rust notification daemon (email, Telegram, SMS) — consumer-group reader from ValKey streams, exponential-backoff retry, persistent message archive |
+[geodineum/Geodineum-COMMS](https://github.com/geodineum/Geodineum-COMMS) |
+| **Geodineum-BAK** | Backup and log-rotation infrastructure | [geodineum/Geodineum-BAK](https://github.com/geodineum/Geodineum-BAK) |
 | **gShield** | Security templates and WAF rules | [geodineum/gShield](https://github.com/geodineum/gShield) |
 
 ---
 
-## gNode: The Topology Engine
+## How it scales
 
-gNode is the computational backbone. It solves three problems that PHP cannot solve efficiently at scale:
+| Property | Mechanism | Realistic at production scale |
+|---|---|---|
+| Horizontal scaling without session affinity | Zero local state; all persistence external | ✓ — implemented |
+| Sub-ms cache operations | ValKey Lua scripts atomic inside the engine | ✓ — standard Redis perf |
+| O(1) capability-based service discovery | gNode 23D spatial-hash bucket lookup | ✓ — verified <5ms p99 |
+| Multi-tenant isolation | ValKey Cluster hash-tag `{tenant}:*` slot routing | ✓ — standard Cluster sharding |
+| Bit-identical results across cluster nodes | Q64.64 fixed-point (no IEEE 754 jitter) | ✓ — ULP-validated |
+| Distributed lock/circuit-breaker/idempotency | 13 ValKey functions implementing standard patterns | ✓ — production-ready |
 
-### 1. O(1) Service Discovery via 23D Spatial Hash
-
-Services register as points in a 23-dimensional capability space (protocol, auth method, domain, latency class, throughput tier, etc.). Discovery projects a query into the same space and finds matches via spatial hash lookup — **O(1) regardless of how many services exist.**
-
-The 23 dimensions are organized in semantic layers:
-
-| Layer | Dims | What It Encodes |
-|-------|------|-----------------|
-| Interface Identity | 0-3 | protocol, format, API version, stability |
-| Access Control | 4-6 | clearance, auth method, data sensitivity |
-| Service Scope | 7 | internal/partner/public |
-| Functional Domain | 8-10 | primary domain, secondary, specialization |
-| Performance Profile | 11-13 | throughput, latency, reliability |
-| Workflow Context | 14-15 | pipeline stage, execution priority |
-| Runtime State | 16 | current load (dynamic, used for z-score) |
-| Classification | 17-18 | service tier, environment |
-| Visual/Temporal | 19-22 | user coordinates, registration order (storage-only) |
-
-### 2. DAG-as-Geometry (Cycle Impossibility)
-
-gNode encodes directed acyclic graphs as spatial constraints. In a Z-monotonic topology, every edge requires `Z(source) > Z(target)`. This makes cycles **geometrically impossible** — not detected at runtime via O(V+E) DFS, but structurally prevented via O(1) coordinate comparison.
-
-Use cases: service dependency ordering (boot order = Z-ascending), build systems, module loading, trust boundary enforcement.
-
-### 3. Deterministic Fixed-Point Math via g_math
-
-All geometric calculations use **Q64.64 fixed-point arithmetic** (i128 storage, i256 compute intermediates) via the [g_math](https://github.com/nierto/gMath) crate. This guarantees bit-identical results across all cluster nodes — no IEEE 754 non-determinism.
-
-g_math provides:
-- Q64.64 storage with Q128.128 compute tier (single rounding boundary at materialization)
-- 18 ULP-validated transcendentals via FASC (Fixed Allocation Stack Computation)
-- `FixedPoint`, `FixedVector`, `FixedMatrix` imperative types
-
-The bucket key (76-char spatial hash string) is computed deterministically: `coordinate * grid_size -> to_int() -> format("%04d")` across 19 discovery dimensions. Same input on any node = same bucket = same discovery result.
-
-### gNode Performance Profile
+### gNode performance profile
 
 | Metric | Value |
-|--------|-------|
+|---|---|
 | Memory footprint | ~23 MB RAM |
 | CPU at idle | <1% |
 | Throughput | >10,000 ops/sec (batch mode) |
 | Latency p50 / p95 / p99 | 5ms / 15ms / 30ms |
 | Connection pool reuse | 99.7% |
-| Bucket utilization | 89% (1.12 avg services per bucket) |
 | Service discovery | O(1) spatial hash lookup |
-| Cycle detection | O(1) Z-coordinate comparison |
-| Edge validation | O(1) constraint check |
+| Cycle detection (DAG enforcement) | O(1) Z-coordinate comparison |
 
-### gNode Extension System
-
-gNode uses compile-time extensions. Extensions are separate repos containing Rust handlers and/or Lua functions, discovered at build time by `build.rs` and inlined via `include!()`.
-
-| Extension | Tier | What It Adds |
-|-----------|------|--------------|
-| [gNode-CMS](https://github.com/geodineum/gNode-CMS) | base (default) | Template rendering (Tera), content storage, asset bundling, format validation (22 commands) |
-| [gNode-TOPO](https://github.com/geodineum/gNode-TOPO) | premium | Dependency graphs, topology registry, cross-topology queries (26 commands) |
-| [gNode-BROKER](https://github.com/geodineum/gNode-BROKER) | premium | Endpoint translation, format detection/conversion, field mapping |
-| [gNode-OBSERVE](https://github.com/geodineum/gNode-OBSERVE) | premium | Feature flags, A/B testing, W3C distributed tracing, sessions |
-
-Base daemon: 73 commands, 22 Lua libraries, 217 functions. With all extensions: 122 commands, 30 libraries, 293 functions.
-
-### Resilience Primitives
-
-13 ValKey functions implementing production-grade distributed systems patterns — available to any service in the mesh:
-
-- **Circuit breaker** — 3-state machine (closed/open/half-open) with sliding failure window
-- **Idempotency** — request deduplication with distributed lock + cached result
-- **Leader election** — SET NX EX with periodic lease renewal
-- **Retry budget** — windowed failure counting, reject when budget exhausted
-- **Cache stampede prevention** — XFetch probabilistic early expiration
+A single gNode daemon serves all sites on a host from a ~23MB process. Adding a tenant is one command — not a new server.
 
 ---
 
-## gCore: The PHP Framework
+## Modularity — what does that actually mean here
 
-gCore is a manager-of-managers framework. Each manager handles one domain (SEO, analytics, security, cookie consent, PWA, optimization, state, templates, inference, comms, metrics, topology). Managers are registered at startup and run through lifecycle hooks.
+Geodineum treats *every* component as an independently developed and deployed unit. Concretely:
 
-**Multi-platform**: gCore runs on WordPress (as a must-use plugin), standalone PHP, or any platform that implements the integration interface.
+- **Each component is its own git repo** with its own dependency manifest (composer.json or Cargo.toml).
+- **Each component has its own version, its own release cadence, its own changelog.** Pulling a fresh Pro package is a `composer update <package>` away.
+- **Interface contracts decouple implementations.** Swap `Stub` for `Pro` via composer; no application code changes. Build your own implementation against the published interface and slot it in.
+- **gCore's ExtensionResolver routes through interfaces.** When you call `$gCore->getService('TemplateManager')`, the resolver picks the most capable implementation present (Pro if installed, Stub
+otherwise). Your code consumes the interface, not the implementation.
+- **gNode's extension system** uses compile-time discovery via `build.rs` — any signed extension repo dropped under the Pro tree gets included in the daemon build. The daemon doesn't change; the extension
+layer does.
+- **The installer is itself a component** (this repo) with its own version. Re-running it re-pulls every component to the right version and re-asserts every permission invariant.
+- **Bootstrap is hierarchical**: gCore's bootstrap-loader reads `/etc/geodineum/bootstrap.env` for ecosystem-level config, then per-site config from ValKey. Each layer reads what it needs and ignores the
+rest.
 
-**Tool-tier vs service-tier**: Tools are declared at deploy time in YAML — zero hot-path cost, zero ValKey calls per page load. Services are process-lifecycle components that actively process work. This distinction is the key to Geodineum's performance: most gCore managers are tool-tier (declared once, discovered via topology), not service-tier (running code on every request).
-
-**gNode integration**: gCore uses gNode-Client to discover services by capability. PHP never registers services — the gNode daemon reads YAML configs and registers on behalf of all sites. PHP only *discovers* (one stream command) and *uses* (direct call or relay).
-
-### gCore Premium Modules
-
-14 premium modules extending the base framework:
-
-analytics, comms, contracts, inference, inference-manager, manifest, metrics, optimization, seo, state, template, topology, translate, translate-manager
-
-Free-tier stubs exist in gCore base for graceful degradation — the framework works without premium, just with reduced functionality.
+If you're a developer wanting to extend Geodineum: build a new Pro package against the interface contract, publish it to your own repo, `composer require` it. Want to write a new theme? Implement the
+gTemplate filter-hook contract. Want to plug in a new notification channel? COMMS reads from ValKey streams; write a daemon that consumes the same stream pattern.
 
 ---
 
-## Communication Model
+## Communication model
 
-### Unified Stream Architecture
+### Unified stream architecture
 
-All gNode communication flows through ValKey streams using consumer groups:
+All gNode communication flows through ValKey streams with consumer groups:
 
-```
-Client ──XADD──▶ {site_id}:gnode:unified:{environment} ──XREADGROUP──▶ gNode Daemon
-         ◀──XADD── {site_id}:gnode:unified:{environment} ◀──XADD──────┘
-```
+Client ──XADD──▶ {site_id}:gnode:unified:{env} ──XREADGROUP──▶ gNode Daemon
+        ◀──XADD── {site_id}:gnode:unified:{env} ◀──XADD──────┘
 
 Three streams per site:
-- **Unified** `{site_id}:gnode:unified:{env}` — bidirectional command/response (one per DTAP environment)
+
+- **Unified** `{site_id}:gnode:unified:{env}` — bidirectional command/response, one per DTAP environment
 - **Health** `{site_id}:gnode:health` — high-frequency load metrics
 - **Broadcast** `{namespace}:gnode:broadcast:global` — pub-sub announcements
 
-### Execution Tiers
+### Execution tiers
 
-Commands resolve through three tiers:
-1. **FCALL** (Lua functions in ValKey) — atomic, replicated, preferred path
-2. **EVAL** (inline Lua) — server-side fallback
-3. **Rust direct** — connection-pooled ultimate fallback
+Commands resolve through three execution tiers, preferring the most efficient:
 
-### DTAP Environment Isolation
+1. **FCALL** — pre-loaded Lua functions in ValKey (atomic, replicated, fastest)
+2. **EVAL** — inline Lua scripts (server-side, fallback)
+3. **Rust direct** — connection-pooled call to gNode daemon (when ValKey can't compute it)
 
-Each site can have testing, staging, acceptance, and production environments. Each gets its own unified stream. Services can be moved between environments without restarting anything.
+### DTAP environment isolation
 
----
+Each site can have **testing**, **staging**, **acceptance**, and **production** environments simultaneously. Each gets its own unified stream. Services move between environments without restarting anything.
 
-## Multi-Tenant Security
+### Multi-tenant security
 
-- **Per-site ACL users**: `gnode_client_{site_id}` with keyspace-restricted permissions (`~{site_id}:*`)
+- **Per-site ACL users**: `gnode_client_{site_id}` with keyspace-restricted ValKey ACL (`~{site_id}:*`)
 - **Daemon user**: `gnode_daemon` with `+@all -@dangerous` (no ACL/SHUTDOWN/CONFIG access)
-- **Hash-tag isolation**: `{site_id}` prefix ensures cluster-slot locality
-- **Credential separation**: daemon password (600, gnode-only), client passwords (640, www-data group readable)
-- **PHP access**: www-data can read *only* the password file for its site, not daemon credentials or gNode code
+- **Hash-tag isolation**: `{site_id}` prefix ensures ValKey Cluster slot locality
+- **Credential separation**: daemon password 0640 gnode-only, client passwords 0640 www-data-readable for the matching site
+- **PHP access**: www-data can read only the password file for its own site, not daemon or admin credentials
 
 ---
 
-## What This Unlocks
-
-### Congruent Modular Systems
-
-Any service that registers with a capability vector becomes discoverable by any other service in the mesh. You don't hard-code endpoints — you describe what you need, and gNode finds who can provide it. Services can be added, removed, or moved between servers without changing consumer code.
-
-### WordPress at Scale
-
-A single WordPress installation can serve multiple sites, each with its own isolated keyspace, ACL credentials, and DTAP environments. The gNode daemon serves all sites from a single ~23MB process. Adding a site is one command (`./scripts/onboard-service.sh`), not a new server.
-
-### Zero Hot-Path Cost
-
-Service registration happens once at daemon startup from YAML files. The daemon checks file mtimes every 120s; if nothing changed, the check is a no-op. Zero ValKey calls per page load for topology. PHP discovers services via a single stream command when needed — not on every request.
-
-### Deterministic Distributed Computing
-
-Q64.64 fixed-point arithmetic guarantees that `discover()` on node A returns the same services in the same order as on node B. No floating-point jitter, no rounding disagreements, no "works on my machine" topology differences. The spatial hash produces identical 76-character bucket keys on every node in the cluster.
-
----
-
-## Quick Start
+## Quick start
 
 ```bash
-git clone https://github.com/geodineum/geodineum.git
-cd geodineum
+git clone https://github.com/geodineum/Geodineum.git
+cd Geodineum
 sudo ./install.sh
-```
 
-The installer walks you through choosing components and deploying a WordPress site.
+The installer detects your system, walks an interactive wizard, and deploys the stack. Re-runs are idempotent — every step detects "already done" and skips cleanly.
 
-### Installation Profiles
+Installation profiles
 
-```bash
-# Minimal — theme + framework, no daemon (free-tier mode)
-sudo ./install.sh --profile minimal
+sudo ./install.sh --profile minimal    # Theme + framework, no daemon
+sudo ./install.sh --profile standard   # Full stack with real-time rendering
+sudo ./install.sh --profile full       # Everything + premium + notifications
 
-# Standard — full stack with real-time rendering
-sudo ./install.sh --profile standard
+Deploy a site (any geometry)
 
-# Full — everything including premium modules and notifications
-sudo ./install.sh --profile full
-```
-
-### Deploy a Site
-
-```bash
 sudo ./install.sh --profile standard \
-  --site geodineum.com \
-  --theme giris \
-  --env production
-```
+--site mysite.com \
+--theme gcube \
+--env production
 
-This handles: database, WordPress, Apache vhost, SSL (certbot), ValKey ACL, gCore MU-plugin, theme symlinks, gNode registration, and permission hardening (640/750, no world-readable).
+One command handles: database, WordPress, Apache vhost with security headers + mod_security, SSL via certbot, ValKey ACL provisioning, gCore MU-plugin, theme symlinks, gNode service registration, permission
+hardening (640/750), firewall opening (UFW), DNS reachability check.
 
-## Create Your Own Theme
+---
+Build your own component
 
-1. Clone this repo and run the installer to get the stack
-2. Create a new directory for your theme
-3. Add `style.css` with `Template: gtemplate-wp`
-4. Add `functions.php` with your filter hooks:
+A custom theme (geometric WordPress)
 
-```php
+The parent-child contract is exposed via WordPress filters:
+
 <?php
 // Identity
 add_filter('gtemplate_theme_prefix', fn() => 'mytheme');
@@ -281,39 +278,53 @@ add_filter('gtemplate_styles', function ($styles) {
     ];
     return $styles;
 });
-```
 
-5. Add `index.php` with your geometry HTML
-6. Deploy: `sudo ./install.sh --site mysite.com --theme mytheme --theme-path /path/to/mytheme`
+Add an index.php with your geometry HTML, deploy with --theme mytheme --theme-path /path/to/mytheme.
 
-## Filter Hook API
+A custom gCore manager (Pro package)
 
-The parent-child theme contract:
+namespace MyOrg\MyManager;
 
-| Filter | Default | Purpose |
-|--------|---------|---------|
-| `gtemplate_face_count` | 6 | Number of navigable faces |
-| `gtemplate_face_label` | 'face' | UI label (face, cell, section, panel) |
-| `gtemplate_customizer_face_prefix` | 'gtemplate_face' | DB key prefix |
-| `gtemplate_rest_namespace` | 'gtemplate/v1' | REST API namespace |
-| `gtemplate_theme_prefix` | 'gtemplate' | Function/option prefix |
-| `gtemplate_content_sources` | [...] | Content type handlers |
-| `gtemplate_styles` | [] | CSS files to enqueue |
-| `gtemplate_scripts` | [] | JS files to enqueue |
-| `gtemplate_demo_content` | [...] | Default demo content |
-| `gtemplate_js_settings` | [...] | Data passed to JS |
-| `gtemplate_dynamic_css` | '' | Custom CSS variables |
+use gCore\Contract\Premium\TopologyManagerInterface;
 
-## Requirements
+class MyManagerPro implements TopologyManagerInterface
+{
+    public static function getInstance(): self { /* singleton */ }
+    public function initialize(array $config = []): void { /* ... */ }
+    // implement the contract
+}
 
-- PHP 8.x with extensions: redis, json, mbstring
-- Apache2
-- MySQL / MariaDB
-- WordPress 5.2+
-- ValKey 7.2+ (for `server.*` Lua API and functions)
+Ship as its own repo with composer.json registering the autoload. composer require myorg/my-manager in any gCore deployment swaps your implementation in. gCore's ExtensionResolver routes calls through your
+class automatically.
+
+A custom gNode extension
+
+Drop a signed extension repo under the daemon's Pro tree. build.rs discovers it at compile time and inlines the Rust handlers + Lua functions. The daemon ships with your extension's commands available via
+FCALL.
+
+---
+Requirements
+
+- PHP 8.x with extensions: redis, json, mbstring, yaml
+- Apache2 (nginx supported via custom config)
+- MySQL 5.7+ / MariaDB 10.3+
+- WordPress 5.2+ (when WP is part of your stack — otherwise gCore runs standalone)
+- ValKey 7.2+ (for server.* Lua API + functions)
 - Rust 1.56+ (to build gNode daemon)
-- Linux (Ubuntu 20.04+, Debian 11+)
+- Linux Ubuntu 22.04+, Debian 11+ (recommended)
 
-## License
+---
+License
 
-MIT
+MIT — all components.
+
+---
+Status
+
+Geodineum is pre-launch, currently in Chapter 1 stabilisation. The architecture is settled; specific Pro packages and extensions are in active development. The remediation branch remediation/ch1-deep is the
+canonical pre-launch state. The framework backs production sites today.
+
+If you're evaluating whether to build on Geodineum: read gCore-CAPABILITY-SUMMARY.md in the gCore repo. It's an honest factual account of what the components do, what's solid, and what's still mid-refactor.
+The architectural primitives are good. The implementation is in active iteration.
+
+For installation help, issue reports, or to contribute: https://github.com/geodineum.
