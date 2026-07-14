@@ -35,6 +35,7 @@ one flag-driven install.
 | [gNode](https://github.com/geodineum/gNode) | Rust daemon: geometric service discovery (capability vectors, O(1) spatial lookup), stream processing, Tera template rendering, signed extensions. ~23 MB RAM serves a whole host. |
 | [gNode-Client](https://github.com/geodineum/gNode-Client) | Typed PHP client for gNode: ValKey streams, FCALL tiers, credential resolution. |
 | [gCore](https://github.com/geodineum/gCore) | PHP manager-of-managers framework with typed interface contracts; runs inside WordPress or standalone. |
+| [gCore-Contract](https://github.com/geodineum/gCore-Contract) | The contract layer: 10 typed premium-manager interfaces plus the base ModuleInterface. Stubs and Pro implementations both satisfy them; build your own against the same contracts. |
 | [gTemplate](https://github.com/geodineum/gTemplate) | WordPress parent theme: phased bootstrap, tiered rendering, a filter-hook contract any child geometry can implement. |
 | [gCube](https://github.com/geodineum/gCube) | Reference child theme: a CSS 3D cube with six faces as the site's navigation surface. |
 | [Geodineum-COMMS](https://github.com/geodineum/Geodineum-COMMS) | Rust notification daemon: consumer-group reader from ValKey streams, dispatch via email / Telegram / SMS with backoff and archiving. |
