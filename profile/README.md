@@ -33,14 +33,15 @@ one flag-driven install.
 |---|---|
 | [Geodineum](https://github.com/geodineum/Geodineum) | Installer, `geodineum` operator CLI, and the manifest contract. The front door. |
 | [gNode](https://github.com/geodineum/gNode) | Rust daemon: geometric service discovery (capability vectors, O(1) spatial lookup), stream processing, Tera template rendering, signed extensions. ~23 MB RAM serves a whole host. |
+| [gNode-CMS](https://github.com/geodineum/gNode-CMS) | The official CMS extension of gNode. |
 | [gNode-Client](https://github.com/geodineum/gNode-Client) | Typed PHP client for gNode: ValKey streams, FCALL tiers, credential resolution. |
 | [gCore](https://github.com/geodineum/gCore) | PHP manager-of-managers framework with typed interface contracts; runs inside WordPress or standalone. |
-| [gCore-Contract](https://github.com/geodineum/gCore-Contract) | The contract layer: 10 typed premium-manager interfaces plus the base ModuleInterface. Stubs and Pro implementations both satisfy them; build your own against the same contracts. |
+| [gCore-Contract](https://github.com/geodineum/gCore-Contract) | The contract layer: 12 typed premium-manager interfaces plus the base ModuleInterface. Stubs and Pro implementations both satisfy them; build your own against the same contracts. |
 | [gTemplate](https://github.com/geodineum/gTemplate) | WordPress parent theme: phased bootstrap, tiered rendering, a filter-hook contract any child geometry can implement. |
 | [gCube](https://github.com/geodineum/gCube) | Reference child theme: a CSS 3D cube with six faces as the site's navigation surface. |
 | [Geodineum-COMMS](https://github.com/geodineum/Geodineum-COMMS) | Rust notification daemon: consumer-group reader from ValKey streams, dispatch via email / Telegram / SMS with backoff and archiving. |
 | [Geodineum-BAK](https://github.com/geodineum/Geodineum-BAK) | Backup and log-rotation infrastructure. |
-| [gMath](https://github.com/nierto/gMath) | Q64.64 fixed-point arithmetic crate: bit-identical results on every node, no IEEE 754 jitter. |
+| [g_math](https://github.com/nierto/g_math) | Q64.64 fixed-point arithmetic crate: bit-identical results on every node, no IEEE 754 jitter. |
 | [ValKey](https://github.com/valkey-io/valkey) | The shared backend everything coordinates through (external project, open-source Redis fork). |
 
 Every component is its own repo with its own version and manifest. Interface
@@ -50,16 +51,15 @@ whether unsigned extensions may load.
 
 ## Contributing
 
-Check the [ROADMAP](https://github.com/geodineum/Geodineum/blob/main/ROADMAP.md)
-to see what is on our plate and pick up work from there; we do not curate
-good-first-issues. Fork, build, open a pull request; we review every PR.
+Look through the open issues of the component you care about and pick up work
+from there; we do not curate good-first-issues. Fork, build, open a pull request; we review every PR.
 Wire-contract changes can be proposed but face intense scrutiny.
 
 ## Status
 
-Pre-launch, Chapter 1 stabilisation. The architecture is settled and backs
-production sites today; specific Pro packages and extensions are in active
-development.
+Released: the Chapter 1 repositories are public, tagged `v0.1.x`. The
+architecture backs production sites today; specific Pro packages and extensions
+are in active development.
 
 ## License
 
